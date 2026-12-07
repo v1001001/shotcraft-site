@@ -1,0 +1,772 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-lang="zh">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ShotCraft — 纯原生 macOS 截图、标注、OCR 与录屏工具</title>
+  <meta name="description" content="ShotCraft 是一款基于 Swift 6 与 ScreenCaptureKit 打造的纯原生 macOS 截图、曲线标注、滚动长截图、离线 OCR、60fps 录屏与 S3/R2 云分享工具。" />
+  <meta property="og:title" content="ShotCraft for macOS" />
+  <meta property="og:description" content="Native macOS Screenshot, Curved Annotation, Scrolling Capture, Vision OCR & 60fps Screen Recorder." />
+  <meta property="og:type" content="website" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 128 128'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%231A73FA'/%3E%3Cstop offset='100%25' stop-color='%236B38F5'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect x='8' y='8' width='112' height='112' rx='26' fill='url(%23g)'/%3E%3Cg stroke='%23fff' stroke-width='7' stroke-linecap='round' stroke-linejoin='round' fill='none'%3E%3Cpath d='M36 52 V36 H52'/%3E%3Cpath d='M76 36 H92 V52'/%3E%3Cpath d='M36 76 V92 H52'/%3E%3Cpath d='M76 92 H92 V76'/%3E%3C/g%3E%3Ccircle cx='64' cy='64' r='13' fill='%23fff'/%3E%3C/svg%3E" />
+  <style>
+    :root {
+      --bg: #07080d;
+      --bg-elevated: rgba(18, 21, 31, 0.72);
+      --card: rgba(255, 255, 255, 0.038);
+      --card-hover: rgba(255, 255, 255, 0.062);
+      --border: rgba(255, 255, 255, 0.09);
+      --border-strong: rgba(255, 255, 255, 0.18);
+      --text: #f5f7ff;
+      --muted: #98a1b8;
+      --accent: #3b82f6;
+      --accent-2: #8b5cf6;
+      --accent-3: #14b8a6;
+      --coral: #f43f5e;
+      --amber: #f59e0b;
+      --radius-lg: 22px;
+      --radius-md: 14px;
+      --max-w: 1160px;
+      --font: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Inter", system-ui, sans-serif;
+      --mono: "SF Mono", ui-monospace, Menlo, Monaco, Consolas, monospace;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html { scroll-behavior: smooth; background: var(--bg); color: var(--text); font-family: var(--font); -webkit-font-smoothing: antialiased; }
+    body { min-height: 100vh; overflow-x: hidden; position: relative; line-height: 1.6; }
+
+    /* Bilingual toggle rules */
+    html[data-lang="zh"] [data-en] { display: none !important; }
+    html[data-lang="en"] [data-zh] { display: none !important; }
+
+    /* Ambient Aurora Backdrop */
+    .aurora {
+      position: fixed; inset: 0; pointer-events: none; z-index: -1; overflow: hidden;
+    }
+    .aurora::before {
+      content: ""; position: absolute; width: 860px; height: 540px; top: -180px; left: 50%;
+      transform: translateX(-50%);
+      background: radial-gradient(ellipse at center, rgba(59, 130, 246, 0.24) 0%, rgba(139, 92, 246, 0.16) 42%, transparent 72%);
+      filter: blur(55px);
+    }
+    .aurora::after {
+      content: ""; position: absolute; width: 680px; height: 480px; top: 520px; right: -160px;
+      background: radial-gradient(circle, rgba(20, 184, 166, 0.12) 0%, rgba(139, 92, 246, 0.08) 50%, transparent 75%);
+      filter: blur(70px);
+    }
+
+    .container { max-width: var(--max-w); margin: 0 auto; padding: 0 24px; }
+
+    /* Sticky Frosted Navigation */
+    header.nav-wrap {
+      position: sticky; top: 14px; z-index: 100; padding: 0 20px; margin-top: 14px;
+    }
+    .navbar {
+      max-width: var(--max-w); margin: 0 auto; height: 60px; padding: 0 18px;
+      display: flex; align-items: center; justify-content: space-between;
+      background: rgba(13, 15, 23, 0.72);
+      backdrop-filter: blur(22px) saturate(160%);
+      -webkit-backdrop-filter: blur(22px) saturate(160%);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      box-shadow: 0 12px 36px rgba(0, 0, 0, 0.38);
+    }
+    .brand {
+      display: flex; align-items: center; gap: 10px; text-decoration: none; color: var(--text);
+      font-weight: 700; font-size: 17px; letter-spacing: -0.02em;
+    }
+    .brand svg { width: 30px; height: 30px; flex-shrink: 0; border-radius: 7px; box-shadow: 0 4px 14px rgba(59, 130, 246, 0.35); }
+    .version-pill {
+      font-size: 11px; font-family: var(--mono); font-weight: 600; color: #93c5fd;
+      background: rgba(59, 130, 246, 0.14); border: 1px solid rgba(59, 130, 246, 0.32);
+      padding: 2px 8px; border-radius: 999px;
+    }
+    .nav-links { display: flex; align-items: center; gap: 26px; }
+    .nav-links a {
+      color: var(--muted); text-decoration: none; font-size: 14px; font-weight: 500; transition: color 0.18s;
+    }
+    .nav-links a:hover { color: var(--text); }
+    .nav-actions { display: flex; align-items: center; gap: 10px; }
+
+    .lang-btn {
+      background: rgba(255, 255, 255, 0.06); border: 1px solid var(--border); color: var(--text);
+      padding: 6px 12px; border-radius: 999px; font-size: 12.5px; font-weight: 600; cursor: pointer;
+      transition: all 0.18s;
+    }
+    .lang-btn:hover { background: rgba(255, 255, 255, 0.12); border-color: var(--border-strong); }
+
+    .btn-primary {
+      display: inline-flex; align-items: center; gap: 8px; text-decoration: none;
+      background: linear-gradient(135deg, #2563eb 0%, #7c3aed 100%);
+      color: #fff; font-weight: 600; font-size: 13.5px; padding: 8px 16px; border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      box-shadow: 0 8px 24px rgba(79, 70, 229, 0.38);
+      transition: transform 0.18s, box-shadow 0.18s; cursor: pointer;
+    }
+    .btn-primary:hover { transform: translateY(-1px); box-shadow: 0 12px 30px rgba(79, 70, 229, 0.54); }
+
+    .btn-secondary {
+      display: inline-flex; align-items: center; gap: 8px; text-decoration: none;
+      background: rgba(255, 255, 255, 0.055); color: var(--text); font-weight: 600;
+      font-size: 14.5px; padding: 13px 22px; border-radius: 999px;
+      border: 1px solid var(--border-strong); transition: all 0.18s; cursor: pointer;
+    }
+    .btn-secondary:hover { background: rgba(255, 255, 255, 0.11); transform: translateY(-1px); }
+
+    /* Hero Section */
+    .hero { padding: 74px 0 46px; text-align: center; }
+    .hero-eyebrow {
+      display: inline-flex; align-items: center; gap: 8px; padding: 5px 14px;
+      border-radius: 999px; background: rgba(255, 255, 255, 0.045); border: 1px solid var(--border);
+      font-size: 12.5px; color: #cbd5e1; margin-bottom: 24px;
+    }
+    .hero-eyebrow .dot { width: 7px; height: 7px; border-radius: 50%; background: #22c55e; box-shadow: 0 0 10px #22c55e; }
+    .hero h1 {
+      font-size: clamp(38px, 5.6vw, 66px); font-weight: 800; line-height: 1.08;
+      letter-spacing: -0.035em; max-width: 880px; margin: 0 auto 20px;
+      background: linear-gradient(180deg, #ffffff 30%, #a5b4fc 100%);
+      -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+    }
+    .hero p.lead {
+      font-size: clamp(16px, 2vw, 19.5px); color: var(--muted); max-width: 690px; margin: 0 auto 34px;
+    }
+    .hero-ctas {
+      display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 14px; margin-bottom: 16px;
+    }
+    .hero-ctas .btn-primary { font-size: 15.5px; padding: 14px 28px; }
+    .hero-meta {
+      font-size: 12.5px; color: var(--muted); display: flex; flex-wrap: wrap; justify-content: center; gap: 18px;
+    }
+    .hero-meta span { display: inline-flex; align-items: center; gap: 5px; }
+
+    /* Interactive macOS Demo Stage */
+    .stage-section { padding: 18px 0 76px; }
+    .demo-tabs {
+      display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-bottom: 20px;
+    }
+    .demo-tab {
+      background: var(--card); border: 1px solid var(--border); color: var(--muted);
+      padding: 8px 16px; border-radius: 999px; font-size: 13px; font-weight: 600; cursor: pointer;
+      transition: all 0.18s;
+    }
+    .demo-tab:hover { color: var(--text); border-color: var(--border-strong); }
+    .demo-tab.active {
+      background: rgba(59, 130, 246, 0.18); color: #fff; border-color: rgba(96, 165, 250, 0.65);
+      box-shadow: 0 0 22px rgba(59, 130, 246, 0.25);
+    }
+
+    .mac-window {
+      border-radius: var(--radius-lg); border: 1px solid var(--border-strong);
+      background: linear-gradient(180deg, rgba(22, 25, 38, 0.92), rgba(11, 13, 21, 0.96));
+      box-shadow: 0 32px 90px rgba(0, 0, 0, 0.68), 0 0 0 1px rgba(255, 255, 255, 0.04) inset;
+      overflow: hidden;
+    }
+    .mac-titlebar {
+      height: 44px; padding: 0 16px; display: flex; align-items: center; justify-content: space-between;
+      background: rgba(255, 255, 255, 0.03); border-bottom: 1px solid var(--border);
+    }
+    .traffic-lights { display: flex; gap: 8px; }
+    .traffic-lights i { width: 12px; height: 12px; border-radius: 50%; display: block; }
+    .tl-red { background: #ff5f57; } .tl-yellow { background: #febc2e; } .tl-green { background: #28c840; }
+    .mac-title { font-size: 12.5px; color: var(--muted); font-family: var(--mono); }
+
+    .stage-canvas {
+      min-height: 430px; position: relative; padding: 34px; display: flex; align-items: center; justify-content: center;
+      background:
+        radial-gradient(circle at 20% 20%, rgba(59, 130, 246, 0.12), transparent 50%),
+        radial-gradient(circle at 80% 80%, rgba(139, 92, 246, 0.12), transparent 50%),
+        repeating-linear-gradient(0deg, rgba(255,255,255,0.02) 0, rgba(255,255,255,0.02) 1px, transparent 1px, transparent 28px),
+        repeating-linear-gradient(90deg, rgba(255,255,255,0.02) 0, rgba(255,255,255,0.02) 1px, transparent 1px, transparent 28px);
+    }
+
+    .demo-pane { display: none; width: 100%; max-width: 860px; animation: fadeUp 0.26s ease-out; }
+    .demo-pane.active { display: block; }
+    @keyframes fadeUp { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+
+    /* Mock Editor / Loupe Visuals inside Stage */
+    .mock-card {
+      border-radius: 16px; padding: 28px; border: 1px solid rgba(255,255,255,0.14);
+      background: rgba(15, 18, 28, 0.88); position: relative; box-shadow: 0 22px 50px rgba(0,0,0,0.5);
+    }
+    .gradient-wrap {
+      padding: 36px; border-radius: 18px;
+      background: linear-gradient(135deg, #1d4ed8 0%, #06b6d4 100%);
+      transition: background 0.3s ease;
+    }
+    .preset-bar { display: flex; justify-content: center; gap: 10px; margin-top: 16px; }
+    .preset-dot {
+      width: 26px; height: 26px; border-radius: 50%; cursor: pointer; border: 2px solid rgba(255,255,255,0.35);
+      transition: transform 0.15s;
+    }
+    .preset-dot:hover { transform: scale(1.14); }
+
+    .loupe-ring {
+      width: 124px; height: 124px; border-radius: 50%; border: 3px solid #fff;
+      position: absolute; right: 34px; top: -22px; overflow: hidden;
+      box-shadow: 0 14px 34px rgba(0,0,0,0.65);
+      background:
+        linear-gradient(90deg, rgba(255,255,255,0.14) 1px, transparent 1px) 0 0 / 15px 15px,
+        linear-gradient(0deg, rgba(255,255,255,0.14) 1px, transparent 1px) 0 0 / 15px 15px,
+        linear-gradient(135deg, #2563eb 45%, #f43f5e 45%);
+      display: flex; align-items: center; justify-content: center;
+    }
+    .loupe-center { width: 16px; height: 16px; border: 2px solid #fff; box-shadow: 0 0 0 1px #000; }
+    .hex-pill {
+      display: inline-block; font-family: var(--mono); font-size: 12px; font-weight: 600;
+      background: rgba(0,0,0,0.82); border: 1px solid rgba(255,255,255,0.22);
+      padding: 4px 11px; border-radius: 999px; position: absolute; right: 26px; top: 110px;
+    }
+
+    .code-mock { font-family: var(--mono); font-size: 13px; color: #cbd5e1; line-height: 1.75; }
+    .code-mock .kw { color: #c084fc; } .code-mock .fn { color: #60a5fa; } .code-mock .str { color: #34d399; }
+
+    .step-badge {
+      display: inline-flex; width: 30px; height: 30px; border-radius: 50%; background: var(--coral);
+      color: #fff; font-weight: 800; font-size: 14px; align-items: center; justify-content: center;
+      border: 2.5px solid #fff; box-shadow: 0 6px 16px rgba(244, 63, 94, 0.5);
+    }
+
+    .pip-bubble {
+      width: 112px; height: 112px; border-radius: 50%; border: 3px solid #fff;
+      background: radial-gradient(circle at 38% 35%, #475569, #1e293b);
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      box-shadow: 0 14px 32px rgba(0,0,0,0.55); position: absolute; right: 24px; bottom: 20px;
+    }
+    .rec-hud {
+      display: inline-flex; align-items: center; gap: 12px; padding: 8px 16px; border-radius: 999px;
+      background: rgba(15, 18, 28, 0.92); border: 1px solid rgba(255,255,255,0.2);
+      font-family: var(--mono); font-size: 13px; margin-top: 18px;
+    }
+    .rec-dot { width: 10px; height: 10px; border-radius: 50%; background: #ef4444; animation: pulse 1.1s infinite alternate; }
+    @keyframes pulse { from { opacity: 0.35; } to { opacity: 1; } }
+
+    /* Bento Grid */
+    .section { padding: 72px 0; }
+    .section-head { text-align: center; max-width: 680px; margin: 0 auto 48px; }
+    .section-head h2 { font-size: clamp(28px, 3.6vw, 42px); font-weight: 800; letter-spacing: -0.025em; margin-bottom: 12px; }
+    .section-head p { color: var(--muted); font-size: 16.5px; }
+
+    .bento {
+      display: grid; grid-template-columns: repeat(12, 1fr); gap: 18px;
+    }
+    .bento-card {
+      grid-column: span 4; background: var(--card); border: 1px solid var(--border);
+      border-radius: var(--radius-lg); padding: 26px; transition: all 0.2s;
+      display: flex; flex-direction: column; justify-content: space-between;
+    }
+    .bento-card.wide { grid-column: span 6; }
+    .bento-card:hover { background: var(--card-hover); border-color: var(--border-strong); transform: translateY(-2px); }
+    .bento-icon {
+      width: 42px; height: 42px; border-radius: 11px; display: flex; align-items: center; justify-content: center;
+      font-size: 20px; margin-bottom: 16px;
+      background: linear-gradient(135deg, rgba(59, 130, 246, 0.22), rgba(139, 92, 246, 0.22));
+      border: 1px solid rgba(147, 197, 253, 0.24);
+    }
+    .bento-card h3 { font-size: 18.5px; font-weight: 700; margin-bottom: 8px; letter-spacing: -0.01em; }
+    .bento-card p { font-size: 14.5px; color: var(--muted); }
+    .kbd-tag {
+      display: inline-block; margin-top: 14px; font-family: var(--mono); font-size: 12px;
+      color: #cbd5e1; background: rgba(255,255,255,0.06); border: 1px solid var(--border);
+      padding: 3px 9px; border-radius: 6px; align-self: flex-start;
+    }
+
+    /* Shortcuts Table */
+    .shortcuts-grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px;
+    }
+    .sc-item {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 14px 18px; border-radius: var(--radius-md);
+      background: var(--card); border: 1px solid var(--border);
+    }
+    .sc-item span { font-size: 14px; font-weight: 500; }
+    .sc-item kbd {
+      font-family: var(--mono); font-size: 12.5px; font-weight: 600; color: #93c5fd;
+      background: rgba(59, 130, 246, 0.14); border: 1px solid rgba(59, 130, 246, 0.3);
+      padding: 3px 9px; border-radius: 6px;
+    }
+
+    /* Pricing */
+    .pricing-grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 22px; max-width: 960px; margin: 0 auto;
+    }
+    .price-card {
+      background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-lg);
+      padding: 32px; position: relative; display: flex; flex-direction: column;
+    }
+    .price-card.featured {
+      background: linear-gradient(180deg, rgba(37, 99, 235, 0.14) 0%, rgba(18, 21, 31, 0.85) 100%);
+      border-color: rgba(96, 165, 250, 0.55);
+      box-shadow: 0 20px 60px rgba(37, 99, 235, 0.18);
+    }
+    .badge-top {
+      position: absolute; top: -12px; right: 24px; background: linear-gradient(135deg, #2563eb, #7c3aed);
+      color: #fff; font-size: 11.5px; font-weight: 700; padding: 3px 12px; border-radius: 999px;
+    }
+    .price-card h3 { font-size: 20px; font-weight: 700; margin-bottom: 6px; }
+    .price-amount { font-size: 40px; font-weight: 800; letter-spacing: -0.03em; margin: 12px 0 6px; }
+    .price-amount small { font-size: 14px; font-weight: 500; color: var(--muted); }
+    .price-list { list-style: none; margin: 20px 0 28px; flex: 1; }
+    .price-list li { font-size: 14.5px; color: #d1d5db; margin-bottom: 10px; display: flex; gap: 9px; }
+    .price-list li::before { content: "✓"; color: #34d399; font-weight: 800; }
+
+    /* Install & Checksum Box */
+    .install-box {
+      max-width: 880px; margin: 0 auto; background: rgba(15, 18, 28, 0.85);
+      border: 1px solid var(--border-strong); border-radius: var(--radius-lg); padding: 32px;
+    }
+    .install-steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 20px; margin: 22px 0; }
+    .istep { background: rgba(255,255,255,0.03); border: 1px solid var(--border); border-radius: 14px; padding: 18px; }
+    .istep strong { display: block; font-size: 15px; margin-bottom: 6px; color: #fff; }
+    .istep p { font-size: 13.5px; color: var(--muted); }
+
+    .cmd-bar {
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+      background: #05060a; border: 1px solid var(--border); border-radius: 12px;
+      padding: 12px 16px; font-family: var(--mono); font-size: 13px; color: #93c5fd; margin-top: 14px;
+    }
+    .copy-btn {
+      background: rgba(255,255,255,0.08); border: 1px solid var(--border); color: #fff;
+      padding: 5px 12px; border-radius: 8px; font-size: 12px; cursor: pointer; flex-shrink: 0;
+    }
+    .copy-btn:hover { background: rgba(255,255,255,0.16); }
+
+    .checksum {
+      margin-top: 14px; font-family: var(--mono); font-size: 11.5px; color: var(--muted);
+      word-break: break-all;
+    }
+
+    footer {
+      border-top: 1px solid var(--border); padding: 40px 0 56px; margin-top: 60px;
+      color: var(--muted); font-size: 13.5px; text-align: center;
+    }
+    footer a { color: #93c5fd; text-decoration: none; }
+
+    @media (max-width: 860px) {
+      .nav-links { display: none; }
+      .bento-card, .bento-card.wide { grid-column: span 12; }
+      .stage-canvas { padding: 18px; min-height: 360px; }
+      .loupe-ring, .hex-pill, .pip-bubble { position: static; margin: 14px auto 0; }
+    }
+  </style>
+</head>
+<body>
+  <div class="aurora"></div>
+
+  <!-- Navigation -->
+  <header class="nav-wrap">
+    <nav class="navbar">
+      <a href="#" class="brand">
+        <svg viewBox="0 0 128 128" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <linearGradient id="navGrad" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="#1A73FA"/>
+              <stop offset="100%" stop-color="#6B38F5"/>
+            </linearGradient>
+          </defs>
+          <rect x="6" y="6" width="116" height="116" rx="28" fill="url(#navGrad)"/>
+          <g stroke="#fff" stroke-width="7.5" stroke-linecap="round" stroke-linejoin="round" fill="none">
+            <path d="M36 52 V36 H52"/><path d="M76 36 H92 V52"/>
+            <path d="M36 76 V92 H52"/><path d="M76 92 H92 V76"/>
+          </g>
+          <circle cx="64" cy="64" r="13" fill="#fff"/>
+        </svg>
+        <span>ShotCraft</span>
+        <span class="version-pill">v0.3.0</span>
+      </a>
+
+      <div class="nav-links">
+        <a href="#demo"><span data-zh>交互预览</span><span data-en>Interactive Demo</span></a>
+        <a href="#features"><span data-zh>核心能力</span><span data-en>Features</span></a>
+        <a href="#shortcuts"><span data-zh>快捷键</span><span data-en>Shortcuts</span></a>
+        <a href="#pricing"><span data-zh>定价</span><span data-en>Pricing</span></a>
+        <a href="#install"><span data-zh>安装指南</span><span data-en>Install</span></a>
+      </div>
+
+      <div class="nav-actions">
+        <button class="lang-btn" id="langToggle" type="button" aria-label="Switch Language">EN / 中文</button>
+        <a class="btn-primary" href="https://github.com/v1001001/shotcraft-site/releases/latest/download/ShotCraft.dmg">
+          <span data-zh>下载 macOS 版</span>
+          <span data-en>Download DMG</span>
+        </a>
+      </div>
+    </nav>
+  </header>
+
+  <main class="container">
+    <!-- Hero -->
+    <section class="hero">
+      <div class="hero-eyebrow">
+        <span class="dot"></span>
+        <span data-zh>纯原生 Swift 6 + ScreenCaptureKit 驱动 · 现已开放 v0.3.0 公开测试版免费下载</span>
+        <span data-en>Pure Native Swift 6 + ScreenCaptureKit · v0.3.0 Public Beta Free Download</span>
+      </div>
+
+      <h1>
+        <span data-zh>疾速截图、优雅标注与高清录屏，一步到位。</span>
+        <span data-en>Capture, Annotate &amp; Record Your Mac at Native Speed.</span>
+      </h1>
+
+      <p class="lead">
+        <span data-zh>专为 macOS 14+ 打造的轻量旗舰屏幕工具：8 倍像素放大镜取色、滚动长截图、贝塞尔曲线箭头、离线中英 OCR、摄像头画中画 60fps 录屏，以及零月租绑定的 S3 / Cloudflare R2 一键云分享。</span>
+        <span data-en>The lightweight native screen studio for macOS 14+: 8× pixel loupe, auto-scrolling capture, curved arrows, offline Vision OCR, 60fps webcam PiP recording, and bring-your-own S3 / Cloudflare R2 sharing.</span>
+      </p>
+
+      <div class="hero-ctas">
+        <a class="btn-primary" href="https://github.com/v1001001/shotcraft-site/releases/latest/download/ShotCraft.dmg">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.81-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83M15.97 6.33c.64-.78 1.08-1.86.96-2.94-.93.04-2.06.62-2.72 1.4-.58.68-1.1 1.78-.96 2.84 1.04.08 2.08-.52 2.72-1.3z"/></svg>
+          <span data-zh>免费下载 ShotCraft.dmg</span>
+          <span data-en>Download ShotCraft.dmg</span>
+        </a>
+        <a class="btn-secondary" href="https://github.com/v1001001/shotcraft-site/releases/latest/download/ShotCraft-macOS.zip">
+          <span data-zh>下载 ZIP 免挂载包</span>
+          <span data-en>Download .ZIP Archive</span>
+        </a>
+      </div>
+
+      <div class="hero-meta">
+        <span> macOS 14.0 Sonoma / 15 Sequoia+</span>
+        <span>⚡ Apple Silicon Native (&lt; 3 MB)</span>
+        <span>🔒 <span data-zh>本地优先 · 零遥测追踪</span><span data-en>Local-First · Zero Telemetry</span></span>
+      </div>
+    </section>
+
+    <!-- Interactive Showcase Stage -->
+    <section class="stage-section" id="demo">
+      <div class="demo-tabs" role="tablist">
+        <button class="demo-tab active" data-target="pane-annotate" type="button">
+          <span data-zh>✨ 背景美化与曲线标注</span><span data-en>✨ Beautifier &amp; Curved Arrows</span>
+        </button>
+        <button class="demo-tab" data-target="pane-loupe" type="button">
+          <span data-zh>🔍 8× 像素放大镜取色</span><span data-en>🔍 8× Pixel Loupe &amp; HEX</span>
+        </button>
+        <button class="demo-tab" data-target="pane-record" type="button">
+          <span data-zh>🎬 60fps 录屏 + 画中画 + 按键 HUD</span><span data-en>🎬 60fps PiP &amp; Keystroke HUD</span>
+        </button>
+        <button class="demo-tab" data-target="pane-scroll" type="button">
+          <span data-zh>📜 自动滚动长截图与离线 OCR</span><span data-en>📜 Auto-Scroll &amp; Vision OCR</span>
+        </button>
+      </div>
+
+      <div class="mac-window">
+        <div class="mac-titlebar">
+          <div class="traffic-lights"><i class="tl-red"></i><i class="tl-yellow"></i><i class="tl-green"></i></div>
+          <div class="mac-title">ShotCraft Studio — macOS Native</div>
+          <div style="width:44px"></div>
+        </div>
+
+        <div class="stage-canvas">
+          <!-- Pane 1: Annotate & Background Beautifier -->
+          <div class="demo-pane active" id="pane-annotate">
+            <div class="gradient-wrap" id="demoGradientBg">
+              <div class="mock-card">
+                <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;">
+                  <span class="step-badge">1</span>
+                  <span style="font-family:var(--mono);font-size:12px;color:#94a3b8;">PaymentService.swift</span>
+                </div>
+                <div class="code-mock">
+                  <div><span class="kw">let</span> uploader = <span class="fn">S3CompatibleUploader</span>.<span class="fn">fromCurrentSettings</span>()</div>
+                  <div><span class="kw">let</span> share = <span class="kw">try await</span> uploader.<span class="fn">upload</span>(fileURL: captureURL)</div>
+                  <div><span class="str">// Secret Key: •••••••••••••••• (Auto-blurred)</span></div>
+                </div>
+                <!-- Curved SVG Arrow Callout -->
+                <svg viewBox="0 0 320 90" style="width:260px;height:74px;margin-top:6px;overflow:visible;">
+                  <path d="M 240 68 Q 145 86 68 18" fill="none" stroke="#f59e0b" stroke-width="4.5" stroke-linecap="round"/>
+                  <polygon points="62,12 78,16 68,28" fill="#f59e0b"/>
+                  <circle cx="152" cy="66" r="5.5" fill="#f59e0b" stroke="#fff" stroke-width="2"/>
+                  <rect x="218" y="50" rx="8" width="128" height="30" fill="#f43f5e"/>
+                  <text x="282" y="70" fill="#fff" font-size="13" font-weight="700" text-anchor="middle">1-Click R2 Link</text>
+                </svg>
+              </div>
+            </div>
+            <div class="preset-bar">
+              <div class="preset-dot" style="background:linear-gradient(135deg,#1d4ed8,#06b6d4)" onclick="setBg('linear-gradient(135deg,#1d4ed8,#06b6d4)')" title="Ocean"></div>
+              <div class="preset-dot" style="background:linear-gradient(135deg,#fb7185,#fbbf24)" onclick="setBg('linear-gradient(135deg,#fb7185,#fbbf24)')" title="Sunset"></div>
+              <div class="preset-dot" style="background:linear-gradient(135deg,#4338ca,#10b981)" onclick="setBg('linear-gradient(135deg,#4338ca,#10b981)')" title="Aurora"></div>
+              <div class="preset-dot" style="background:linear-gradient(135deg,#a855f7,#ec4899)" onclick="setBg('linear-gradient(135deg,#a855f7,#ec4899)')" title="Lavender"></div>
+              <div class="preset-dot" style="background:linear-gradient(135deg,#111827,#334155)" onclick="setBg('linear-gradient(135deg,#111827,#334155)')" title="Obsidian"></div>
+            </div>
+          </div>
+
+          <!-- Pane 2: 8x Loupe -->
+          <div class="demo-pane" id="pane-loupe">
+            <div class="mock-card" style="border:1.5px dashed #60a5fa; padding:42px;">
+              <div class="loupe-ring"><div class="loupe-center"></div></div>
+              <div class="hex-pill">#2563EB · 1420, 684</div>
+              <h3 style="font-size:21px;margin-bottom:10px;">
+                <span data-zh>像素级精准框选 + 即时取色</span>
+                <span data-en>Pixel-Exact Framing + Instant HEX Color Picker</span>
+              </h3>
+              <p style="color:var(--muted);max-width:520px;font-size:14.5px;">
+                <span data-zh>框选时按 <kbd>Space</kbd> 秒切单窗口带阴影截图，方向键 <kbd>↑↓←→</kbd> 支持 1px 微调，按 <kbd>C</kbd> 直接将准星处的 `#HEX` 色值复制进剪贴板。</span>
+                <span data-en>Press <kbd>Space</kbd> to toggle shadow-preserved Window Capture, nudge by 1px with arrow keys, or press <kbd>C</kbd> to copy the exact `#HEX` color under your crosshair.</span>
+              </p>
+              <div class="kbd-tag">784 × 420 pt (1568 × 840 px @2x)</div>
+            </div>
+          </div>
+
+          <!-- Pane 3: Recording + PiP + Keystroke -->
+          <div class="demo-pane" id="pane-record">
+            <div class="mock-card" style="padding:36px; min-height:250px;">
+              <h3 style="font-size:20px;margin-bottom:8px;">
+                <span data-zh>为产品演示与教程而生的 60fps 录屏工作台</span>
+                <span data-en>60fps Tutorial Recorder with Webcam PiP &amp; Keystroke Callouts</span>
+              </h3>
+              <p style="color:var(--muted);max-width:520px;font-size:14.5px;">
+                <span data-zh>系统内录立体声与麦克风配音双音轨独立封装；支持圆形镜像摄像头浮窗、鼠标左右键点击波纹与快捷键胶囊提示，录完即可无损首尾裁剪或导出高帧率 GIF。</span>
+                <span data-en>Separate system audio &amp; voiceover AAC tracks, mirrored circular webcam bubble, animated click ripples, shortcut HUD, and built-in lossless MP4 trimmer + GIF exporter.</span>
+              </p>
+              <div style="margin-top:22px;display:flex;align-items:center;gap:16px;flex-wrap:wrap;">
+                <span style="background:rgba(0,0,0,0.8);border:1px solid rgba(255,255,255,0.25);padding:7px 16px;border-radius:10px;font-weight:700;font-size:17px;">⌘⇧X</span>
+                <span style="width:34px;height:34px;border-radius:50%;border:3px solid #22d3ee;display:inline-block;" title="Click Ripple"></span>
+              </div>
+              <div class="rec-hud">
+                <span class="rec-dot"></span>
+                <span>00:42 · 60 FPS</span>
+                <span style="background:#ef4444;color:#fff;padding:2px 10px;border-radius:999px;font-size:11.5px;font-weight:700;">Stop</span>
+              </div>
+              <div class="pip-bubble">
+                <span style="font-size:28px;">🎙️</span>
+                <span style="font-size:10.5px;color:#cbd5e1;margin-top:4px;">Webcam PiP</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Pane 4: Scrolling & OCR -->
+          <div class="demo-pane" id="pane-scroll">
+            <div class="mock-card" style="border-color:rgba(20,184,166,0.55);padding:34px;">
+              <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:22px;">
+                <div>
+                  <h4 style="color:#2dd4bf;margin-bottom:8px;font-size:17px;">
+                    <span data-zh>📜 智能滚动长截图 (⌘⇧S)</span>
+                    <span data-en>📜 Smart Scrolling Capture (⌘⇧S)</span>
+                  </h4>
+                  <p style="font-size:14px;color:var(--muted);">
+                    <span data-zh>自动注入平滑滚轮事件并通过行灰度特征对齐拼接，自动剔除顶部固定导航栏，触底即停；同时支持手动补帧模式。</span>
+                    <span data-en>Auto-scrolls and aligns frames via sub-pixel row correlation while ignoring sticky headers and auto-stopping at the bottom.</span>
+                  </p>
+                </div>
+                <div>
+                  <h4 style="color:#c084fc;margin-bottom:8px;font-size:17px;">
+                    <span data-zh>🔤 Apple Vision 离线中英 OCR (⌘⇧O)</span>
+                    <span data-en>🔤 Offline Apple Vision OCR (⌘⇧O)</span>
+                  </h4>
+                  <p style="font-size:14px;color:var(--muted);">
+                    <span data-zh>框选视频字幕、PDF 扫描件或受保护网页，毫秒级本地提取中/英混合文本并直达剪贴板，图片永不离开本机。</span>
+                    <span data-en>Select any uncopyable video frame, slide, or image to extract Chinese &amp; English text offline in milliseconds.</span>
+                  </p>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Bento Features -->
+    <section class="section" id="features">
+      <div class="section-head">
+        <h2>
+          <span data-zh>把“截、修、录、传”浓缩进 3MB 原生应用</span>
+          <span data-en>Capture, Polish, Record &amp; Share in Under 3 MB</span>
+        </h2>
+        <p>
+          <span data-zh>拒绝臃肿的 Electron 套壳。纯 Swift 6 架构常驻菜单栏，随叫随到、零卡顿响应。</span>
+          <span data-en>Zero Electron bloat. Built 100% with Swift 6, AppKit, SwiftUI, ScreenCaptureKit, Vision &amp; CryptoKit.</span>
+        </p>
+      </div>
+
+      <div class="bento">
+        <div class="bento-card wide">
+          <div>
+            <div class="bento-icon">⚡</div>
+            <h3><span data-zh>悬浮快捷预览卡片（Quick Access Overlay）</span><span data-en>Quick Access Floating Cards</span></h3>
+            <p><span data-zh>截图或录屏后在屏幕左下角轻盈弹出，桌面永不堆满垃圾文件。可直接将缩略图拖拽进微信、飞书、Slack、Notion 或浏览器，或一键复制、进编辑器、置顶、转 GIF、传云端。</span><span data-en>Captures stack cleanly in the bottom-left corner instead of cluttering your Desktop. Drag straight into Slack, WeChat, Notion, or click to Copy, Edit, Pin, Trim, or Upload.</span></p>
+          </div>
+          <span class="kbd-tag">Drag &amp; Drop Ready</span>
+        </div>
+
+        <div class="bento-card wide">
+          <div>
+            <div class="bento-icon">☁️</div>
+            <h3><span data-zh>自带云存储（S3 / Cloudflare R2）一键分享</span><span data-en>Bring-Your-Own S3 / Cloudflare R2 Cloud</span></h3>
+            <p><span data-zh>无需按月付高昂云订阅费！内置原生 AWS SigV4 签名引擎（密钥存入系统钥匙串 Keychain），直连你自己的 Cloudflare R2 免费额度或任意 S3 图床，点一下自动上传并复制自定义域名链接。</span><span data-en>Skip $10/mo cloud lock-in. Connect your own free-tier Cloudflare R2 or S3 bucket with Keychain-secured SigV4 signing for instant custom-domain share links.</span></p>
+          </div>
+          <span class="kbd-tag">CryptoKit AWS SigV4</span>
+        </div>
+
+        <div class="bento-card">
+          <div>
+            <div class="bento-icon">🎯</div>
+            <h3><span data-zh>二次选中编辑 &amp; 曲线箭头</span><span data-en>Object Select, Crop &amp; Curved Arrows</span></h3>
+            <p><span data-zh>所有已绘制的箭头、方框、文字、递增步骤号与高斯打码均可随时二次点选移动、缩放或弯曲弧度，配合保留标注坐标的无损画布裁剪。</span><span data-en>Click any drawn callout to move, resize, recolor, or bend straight arrows into smooth Bezier curves, with non-destructive canvas cropping.</span></p>
+          </div>
+        </div>
+
+        <div class="bento-card">
+          <div>
+            <div class="bento-icon">📌</div>
+            <h3><span data-zh>贴图置顶（Pin to Screen）</span><span data-en>Always-on-Top Pinning</span></h3>
+            <p><span data-zh>把参考设计稿、报错日志或接口文档悬浮固定在所有窗口最上层，支持滚轮缩放与透明度调节，写代码对设计无需反复切屏。</span><span data-en>Float code snippets, UI specs, or receipts above all windows with scroll-to-zoom and opacity control.</span></p>
+          </div>
+        </div>
+
+        <div class="bento-card">
+          <div>
+            <div class="bento-icon">🙈</div>
+            <h3><span data-zh>零闪烁隐藏桌面图标</span><span data-en>Zero-Flicker Desktop Icon Hider</span></h3>
+            <p><span data-zh>录演示或截全屏前一键用壁纸层覆盖杂乱的桌面文件，无需重启 Finder，实拍画面干干净净，退出自动恢复。</span><span data-en>Instantly mask messy Desktop files behind a seamless wallpaper layer during demos and captures without restarting Finder.</span></p>
+          </div>
+          <span class="kbd-tag">⌘⌥⇧D</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Default Shortcuts -->
+    <section class="section" id="shortcuts">
+      <div class="section-head">
+        <h2><span data-zh>顺手即用的全局热键（支持完全自定义）</span><span data-en>Global Carbon Shortcuts (100% Customizable)</span></h2>
+        <p><span data-zh>底层采用 Carbon 事件注册，无需开启辅助功能权限即可在任意全屏空间秒速响应。</span><span data-en>Registered via native Carbon events — works everywhere without requiring Accessibility permissions.</span></p>
+      </div>
+      <div class="shortcuts-grid">
+        <div class="sc-item"><span><span data-zh>区域截图（Space 切窗口）</span><span data-en>Capture Area (Space: Window)</span></span><kbd>⌘⇧X</kbd></div>
+        <div class="sc-item"><span><span data-zh>单窗口带阴影截图</span><span data-en>Capture Window</span></span><kbd>⌘⌥⇧W</kbd></div>
+        <div class="sc-item"><span><span data-zh>全屏秒截</span><span data-en>Capture Fullscreen</span></span><kbd>⌘⌥⇧F</kbd></div>
+        <div class="sc-item"><span><span data-zh>滚动长截图</span><span data-en>Scrolling Capture</span></span><kbd>⌘⇧S</kbd></div>
+        <div class="sc-item"><span><span data-zh>离线 OCR 识字复制</span><span data-en>Capture Text (OCR)</span></span><kbd>⌘⇧O</kbd></div>
+        <div class="sc-item"><span><span data-zh>区域录屏 / 停止录制</span><span data-en>Record Area / Stop</span></span><kbd>⌘⌥⇧R</kbd></div>
+      </div>
+    </section>
+
+    <!-- Pricing -->
+    <section class="section" id="pricing">
+      <div class="section-head">
+        <h2><span data-zh>简单透明的授权方案</span><span data-en>Simple, Indie-Friendly Licensing</span></h2>
+        <p><span data-zh>公测期间全功能免费开放下载；正式版坚持买断制友好，不强制绑定云订阅。</span><span data-en>100% free during Public Beta. Fair one-time perpetual licensing at v1.0 launch.</span></p>
+      </div>
+
+      <div class="pricing-grid">
+        <div class="price-card featured">
+          <span class="badge-top"><span data-zh>当前开放 · 免费下载</span><span data-en>Available Now</span></span>
+          <h3>Public Beta (v0.3.0)</h3>
+          <div class="price-amount">$0 <small><span data-zh>/ 公测期全功能解锁</span><span data-en>/ Full Feature Access</span></small></div>
+          <ul class="price-list">
+            <li><span data-zh>区域 / 窗口 / 全屏 / 滚动长截图 + 8× 放大镜</span><span data-en>Area, Window, Fullscreen &amp; Scrolling Capture + 8× Loupe</span></li>
+            <li><span data-zh>曲线箭头、步骤编号、打码与背景美化编辑器</span><span data-en>Full Annotation Editor, Curved Arrows, Redaction &amp; Beautifier</span></li>
+            <li><span data-zh>60fps MP4/GIF 录屏 + 摄像头画中画 + 点击/按键提示</span><span data-en>60fps MP4/GIF Recorder + Webcam PiP + Click/Keystroke HUD</span></li>
+            <li><span data-zh>对接你自己的 Cloudflare R2 / S3 零成本云分享</span><span data-en>Bring-Your-Own Cloudflare R2 / S3 1-Click Cloud Links</span></li>
+            <li><span data-zh>内置 Sparkle Appcast 更新检测</span><span data-en>Built-in Appcast Update Checker</span></li>
+          </ul>
+          <a class="btn-primary" style="justify-content:center;padding:13px;" href="https://github.com/v1001001/shotcraft-site/releases/latest/download/ShotCraft.dmg">
+            <span data-zh>立即下载 ShotCraft.dmg</span><span data-en>Download ShotCraft.dmg</span>
+          </a>
+        </div>
+
+        <div class="price-card">
+          <h3>ShotCraft 1.0 Perpetual</h3>
+          <div class="price-amount">$29 <small><span data-zh>/ 一次性买断（即将推出）</span><span data-en>/ One-time (Coming Soon)</span></small></div>
+          <ul class="price-list">
+            <li><span data-zh>Apple 公证签名安装包（双击即用）</span><span data-en>Apple Notarized Universal Installer</span></li>
+            <li><span data-zh>离线 Ed25519 加密许可证激活，永久拥有已有版本</span><span data-en>Offline Ed25519 Signed License — Yours Forever</span></li>
+            <li><span data-zh>包含 1 年免费大版本更新（支持多设备包）</span><span data-en>Includes 1 Year of Major Updates</span></li>
+            <li><span data-zh>全部本地功能与 BYO S3/R2 图床无任何使用限制</span><span data-en>Unlimited Local Captures &amp; BYO-Cloud Uploads</span></li>
+          </ul>
+          <a class="btn-secondary" style="justify-content:center;padding:12px;" href="#install">
+            <span data-zh>先用免费公测版体验</span><span data-en>Try Public Beta Today</span>
+          </a>
+        </div>
+      </div>
+    </section>
+
+    <!-- Installation & Checksum -->
+    <section class="section" id="install">
+      <div class="install-box">
+        <h2 style="font-size:24px;font-weight:800;margin-bottom:6px;">
+          <span data-zh>📦 macOS 安装与首次权限指引</span>
+          <span data-en>📦 Quick Installation Guide (macOS 14.0+)</span>
+        </h2>
+        <p style="color:var(--muted);font-size:14.5px;">
+          <span data-zh>三步完成安装，开启右上角菜单栏取景框图标：</span>
+          <span data-en>Get up and running in under 30 seconds:</span>
+        </p>
+
+        <div class="install-steps">
+          <div class="istep">
+            <strong><span data-zh>1. 拖入应用程序</span><span data-en>1. Drag to Applications</span></strong>
+            <p><span data-zh>打开下载好的 <code>ShotCraft.dmg</code>，将 <code>ShotCraft.app</code> 拖入 <code>Applications</code> 文件夹。</span><span data-en>Open <code>ShotCraft.dmg</code> and drag <code>ShotCraft.app</code> into your <code>Applications</code> folder.</span></p>
+          </div>
+          <div class="istep">
+            <strong><span data-zh>2. 公测版首次放行</span><span data-en>2. First Launch (Public Beta)</span></strong>
+            <p><span data-zh>由于当前公测包尚未走 Apple $99 公证流程，首次打开若提示无法验证，执行下方命令一键放行即可。</span><span data-en>For this pre-notarized Beta build, clear macOS quarantine once via the terminal command below if Gatekeeper prompts.</span></p>
+          </div>
+          <div class="istep">
+            <strong><span data-zh>3. 授予录屏权限</span><span data-en>3. Grant Screen Recording</span></strong>
+            <p><span data-zh>按 <code>⌘⇧X</code> 首次截图时，在系统设置 → 隐私与安全性 → 录屏中打开 ShotCraft 开关并重启应用。</span><span data-en>Press <code>⌘⇧X</code> and enable ShotCraft under System Settings → Privacy &amp; Security → Screen Recording.</span></p>
+          </div>
+        </div>
+
+        <div class="cmd-bar">
+          <code id="xattrCmd">xattr -cr /Applications/ShotCraft.app &amp;&amp; open /Applications/ShotCraft.app</code>
+          <button class="copy-btn" type="button" onclick="copyCmd(this)">
+            <span data-zh>复制命令</span><span data-en>Copy</span>
+          </button>
+        </div>
+
+        <div class="checksum">
+          Release: <strong>ShotCraft v0.3.0 (Build 3 · arm64 · 2.1 MB)</strong> · Appcast: <a href="./appcast.xml" style="color:#93c5fd;">appcast.xml</a> · SHA-256 (DMG): <span id="dmgSha">293e01e3bf29fe22a47b62bf152f4235172fbec591f2131a85ccaabe22d8485f</span>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container">
+      <p>
+        <strong>ShotCraft for macOS</strong> · Crafted natively with Swift 6 &amp; ScreenCaptureKit ·
+        <a href="https://github.com/v1001001/shotcraft-site/releases">Releases</a> ·
+        <a href="./appcast.xml">Appcast Feed</a>
+      </p>
+    </div>
+  </footer>
+
+  <script>
+    // Language Switcher (persisted in localStorage)
+    const root = document.documentElement;
+    const savedLang = localStorage.getItem('shotcraft_lang');
+    if (savedLang === 'en' || savedLang === 'zh') {
+      root.setAttribute('data-lang', savedLang);
+    }
+    document.getElementById('langToggle').addEventListener('click', () => {
+      const next = root.getAttribute('data-lang') === 'zh' ? 'en' : 'zh';
+      root.setAttribute('data-lang', next);
+      root.setAttribute('lang', next === 'zh' ? 'zh-CN' : 'en');
+      localStorage.setItem('shotcraft_lang', next);
+    });
+
+    // Interactive Demo Stage Tabs
+    document.querySelectorAll('.demo-tab').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.demo-tab').forEach(b => b.classList.remove('active'));
+        document.querySelectorAll('.demo-pane').forEach(p => p.classList.remove('active'));
+        btn.classList.add('active');
+        const pane = document.getElementById(btn.dataset.target);
+        if (pane) pane.classList.add('active');
+      });
+    });
+
+    // Background Beautifier live swatch preview
+    function setBg(gradient) {
+      const el = document.getElementById('demoGradientBg');
+      if (el) el.style.background = gradient;
+    }
+
+    // Copy helper
+    function copyCmd(btn) {
+      navigator.clipboard.writeText('xattr -cr /Applications/ShotCraft.app && open /Applications/ShotCraft.app');
+      const old = btn.textContent;
+      btn.textContent = '✓ Copied';
+      setTimeout(() => { btn.textContent = old; }, 1600);
+    }
+  </script>
+</body>
+</html>

@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" xmlns:dc="http://purl.org/dc/elements/1.1/">
+  <channel>
+    <title>ShotCraft for macOS — Official Updates</title>
+    <link>https://v1001001.github.io/shotcraft-site/</link>
+    <description>Official software updates for ShotCraft (Direct Distribution)</description>
+    <language>en</language>
+    <item>
+      <title>ShotCraft 0.3.0</title>
+      <pubDate>Sun, 06 Dec 2026 21:03:00 -0500</pubDate>
+      <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+      <description><![CDATA[
+        <ul>
+          <li>8x Pixel Magnifier Loupe with live #HEX color picker</li>
+          <li>Auto-Scrolling Capture &amp; Post-Recording Video Trimmer</li>
+          <li>Select/Move/Resize Editor, Curved Bezier Arrows &amp; Non-destructive Crop</li>
+          <li>60fps Webcam Picture-in-Picture (PiP), Click Ripples &amp; Keystroke HUD</li>
+          <li>Native AWS SigV4 Cloudflare R2 / S3 One-Click Cloud Sharing</li>
+        </ul>
+      ]]></description>
+      <enclosure
+        url="https://github.com/v1001001/shotcraft-site/releases/download/v0.3.0/ShotCraft.dmg"
+        sparkle:version="3"
+        sparkle:shortVersionString="0.3.0"
+        length="2243670"
+        type="application/x-apple-diskimage" />
+    </item>
+  </channel>
+</rss>
